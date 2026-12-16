@@ -51,31 +51,33 @@ Output is `numpy.ndarray` with same dimension and data type of input.
 
 ## Streaming usage
 
-Use `ResampleStream` for real-time processing or very long signal.
+Use one `ResampleStream` per signal. This example feeds a one-second tone in
+blocks and flushes the remaining samples when the input ends.
 
 ```python
+import numpy as np
 import soxr
 
-rs = soxr.ResampleStream(
-    44100,              # input samplerate
-    16000,              # target samplerate
-    1,                  # channel(s)
-    dtype='float32'     # data type (default = 'float32')
-)
+in_rate, out_rate = 44100, 16000
+t = np.arange(in_rate) / in_rate
+x = np.sin(2 * np.pi * 440 * t).astype(np.float32)
+rs = soxr.ResampleStream(in_rate, out_rate, num_channels=1, dtype=x.dtype)
 
-eof = False
-while not eof:
-    # Get chunk
-    ...
+chunks = []
+for start in range(0, len(x), 1024):
+    chunks.append(rs.resample_chunk(x[start:start + 1024]))
 
-    y_chunk = rs.resample_chunk(
-        x,              # input aray – mono(1D) or multi-channel(2D of [frame, channel])
-        last=eof        # Set True at end of input
-    )
+# An empty slice keeps the input dtype and channel layout.
+chunks.append(rs.resample_chunk(x[:0], last=True))
+y = np.concatenate(chunks)
+assert len(y) == 16000
 ```
 
-Output frame count may not be consistent. This is normal operation.  
-(ex. [0, 0, 0, 186, 186, 166, 186, 186, 168, ...])
+A call may return fewer frames than expected, even zero, while the filter
+buffers input. For live audio, process each output as it arrives instead of
+collecting the chunks. Use `last=True` only once, at the end of the stream.
+If you know which input block is the last, pass `last=True` on that block
+instead of sending an empty one.
 
 📝 [More code examples](https://dofuuz.github.io/dsp/2024/05/26/sample-rate-conversion-in-python.html)
 
